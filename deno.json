@@ -1,9 +1,9 @@
 {
 	"name": "@oazmi/esbuild-generic-loader",
 	"version": "0.1.3",
-	"description": "a utility library for building generic file loading plugins for esbuild",
+	"description": "a utility library for building generic file loading plugins for esbuild.",
 	"author": "Omar Azmi",
-	"license": "Anti-Competition License",
+	"license": "Apache-2.0",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/oazmi/esbuild-generic-loader.git"
@@ -11,6 +11,11 @@
 	"bugs": {
 		"url": "https://github.com/oazmi/esbuild-generic-loader/issues"
 	},
+	"exclude": [
+		"./dist/",
+		"./docs/",
+		"./npm/"
+	],
 	"exports": {
 		".": "./src/mod.ts",
 		"./loader": "./src/loader.ts",
@@ -18,8 +23,13 @@
 		"./funcdefs": "./src/funcdefs.ts",
 		"./typedefs": "./src/typedefs.ts"
 	},
+	"imports": {
+		"@oazmi/esbuild-types": "jsr:@oazmi/esbuild-types@0.27.0",
+		"@oazmi/kitchensink": "jsr:@oazmi/kitchensink@0.10.0"
+	},
 	"publish": {
 		"exclude": [
+			"./.devcontainer/",
 			"./.vscode/",
 			"./.github/",
 			"./examples/",
@@ -39,13 +49,7 @@
 		"singleQuote": false,
 		"lineWidth": 800,
 		"proseWrap": "preserve",
-		"include": [
-			"./src/",
-			"./examples/",
-			"./test/",
-			"./*.md",
-			"./*.json"
-		]
+		"include": ["./src/", "./examples/", "./test/", "**/*.md", "**/*.json"]
 	},
 	"compilerOptions": {
 		"lib": ["esnext", "dom", "deno.ns"],
@@ -61,16 +65,7 @@
 		"scripts": {
 			"build-dist": "npm run build-esm -- --platform=node && npm run build-iife -- --platform=node"
 		},
-		"keywords": [
-			"html-bundler",
-			"esbuild-plugin",
-			"esbuild",
-			"build-tools",
-			"build-scripts",
-			"bundler",
-			"bundle-script",
-			"typescript"
-		]
+		"keywords": ["html-bundler", "esbuild-plugin", "esbuild", "build-tools", "build-scripts", "bundler", "bundle-script", "typescript"]
 	},
 	"buildDist": {
 		"dir": "./dist/",
@@ -96,20 +91,20 @@
 	"buildNpm": {
 		"dir": "./npm/",
 		"log": "verbose",
-		"install": "npm"
+		"install": true
 	},
 	"tasks": {
 		"example-1": "deno run -A \"./examples/1_html/build.ts\"",
 		"build-dist": {
-			"command": "deno run -A \"jsr:@oazmi/build-tools@0.2.7/cli/dist\" --config=\"./deno.json\"",
+			"command": "deno run -A \"jsr:@oazmi/build-tools@0.3.1/cli/dist\" --config=\"./deno.json\"",
 			"description": "transpiles the library to minified esm-distributable javascript multi-entry source code.\nuses the `buildDist` field in `deno.json` for configuration.\ndepends on `npm:esbuild` and `jsr:@oazmi/build-tools`."
 		},
 		"build-docs": {
-			"command": "deno run -A \"jsr:@oazmi/build-tools@0.2.7/cli/docs\" --config=\"./deno.json\"",
+			"command": "deno run -A \"jsr:@oazmi/build-tools@0.3.1/cli/docs\" --config=\"./deno.json\"",
 			"description": "generates github-pages compatible documentation site for the library.\nuses the `buildDocs` field in `deno.json` for configuration.\ndepends on `npm:typedoc` and `jsr:@oazmi/build-tools`."
 		},
 		"build-npm": {
-			"command": "deno run -A \"jsr:@oazmi/build-tools@0.2.7/cli/npm\" --config=\"./deno.json\"",
+			"command": "deno run -A \"jsr:@oazmi/build-tools@0.3.1/cli/npm\" --config=\"./deno.json\"",
 			"description": "converts the library code to a nodejs compatible project.\nuses the `buildNpm` field in `deno.json` for configuration.\ndepends on `jsr:@deno/dnt` and `jsr:@oazmi/build-tools`."
 		},
 		"build-npm-dist": {
