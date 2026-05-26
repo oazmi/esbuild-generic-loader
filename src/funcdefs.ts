@@ -1,5 +1,5 @@
 /** submodule for utility functions.
- * 
+ *
  * @module
 */
 

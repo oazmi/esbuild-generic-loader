@@ -1,38 +1,38 @@
 /** a generic esbuild loader.
- * 
+ *
  * ## How the loader works:
- * 
+ *
  * To put it simply, a subclass of {@link GenericLoader} performs the following steps in order:
- * 
+ *
  * 1. {@link GenericLoader.extractDeps} parses the dependencies of the provided `content`.
  * 2. {@link GenericLoader.parseToJs} creates a javascript-code that dynamically imports the dependencies, and exports the original `content`.
  * 3. [**you**](https://en.wikipedia.org/wiki/human) pass the javacscript-code to `esbuild` for bundling and transformation of the import statements.
  * 4. {@link GenericLoader.unparseFromJs} parses the resulting output javascript-code and extracts the new path names of the dependencies.
  * 5. {@link GenericLoader.injectDeps} merges back the parsed dependencies to the original `content`.
- * 
+ *
  * ## Loader usage example:
- * 
+ *
  * Here is how you would typically use a subclass of the {@link GenericLoader}:
- * 
+ *
  * - instantiate a {@link GenericLoader} instance with optional config (which currently does nothing).
- * 
+ *
  * ```ts
  * // make sure that you have extended `GenericLoader` and redefined the abstract methods
  * class MyLoader extends GenericLoader {}
- * 
+ *
  * const my_file_loader = new MyLoader({
  * 	path: "D:/my/project/my_file.xyz",
  * })
  * ```
- * 
+ *
  * - convert the contents of the file you wish to bundle to equivalent javascript code using the {@link GenericLoader.parseToJs} method.
- * 
+ *
  * ```ts
  * const js_content = await my_file_loader.parseToJs()
  * ```
- * 
+ *
  * - pass the js content to your esbuild plugin's `onLoad` result, or use it as an entrypoint via `stdin`.
- * 
+ *
  * ```ts
  * const build_result = await esbuild.build({
  * 	absWorkingDir: "D:/my/project/",
@@ -42,7 +42,7 @@
  * 	outdir: "./out/", // required, for multiple output files
  * 	write: false,     // required, because the bundled content needs to exist in-memory for us to transform/unparse it back to its original form.
  * 	minify: true,     // optiotnal, useful for treeshaking.
- * 	chunkNames: "[ext]/[name]-[hash]", // optional, useful for specifying the structure of the output directory
+ * 	chunkNames: "[ext]/[name]-[hash]",  // optional, useful for specifying the structure of the output directory
  * 	assetNames: "assets/[name]-[hash]", // optional, useful for specifying the structure of the output directory
  * 	plugins: [...denoPlugins()], // optional, use the Deno esbuild plugin to resolve "http://", "file://", "jsr:", and "npm:" imports.
  * 	stdin: {
@@ -53,23 +53,23 @@
  * 	},
  * })
  * ```
- * 
+ *
  * - once the build is complete, convert back the bundled entrypoint from javascript to your file's format using the {@link GenericLoader.unparseFromJs} method.
- * 
+ *
  * ```ts
  * const js_content_bundled = build_result.outputFiles[0].text // assuming that the first output file corresponds to your entrypoint
  * const my_file_bundled = await my_file_loader.unparseFromJs(js_content_bundled)
  * ```
- * 
+ *
  * - merge back the string contents of `my_file_bundled` to `build_results.outputFiles`,
  *   and then write the outputs to the filesystem using the {@link "fs"!writeOutputFiles} utility function.
- * 
+ *
  * ```ts
  * const { hash, path } = outputs.outputFiles[0]
  * build_result.outputFiles[0] = { text: my_file_bundled, hash, path }
  * await writeOutputFiles(outputs.outputFiles)
  * ```
- * 
+ *
  * @module
 */
 
@@ -114,20 +114,20 @@ export abstract class GenericLoader<K = string> {
 	 * and return back the object {@link ContentDependencies} that describes the list of dependencies,
 	 * in addition to providing a unique immutable key for each dependency path
 	 * (so that it can be recognized and re-injected after being transformed by esbuild).
-	 * 
+	 *
 	 * the actions of this function should be invertible by the {@link insertDeps} method.
 	*/
 	abstract extractDeps(content: string): Promise<ContentDependencies<K>>
 
 	/** this abstract method is supposed to consume the provided {@link dependencies} object
 	 * and merge/inject them back into the {@link ContentDependencies.content | `dependencies.content`}.
-	 * 
+	 *
 	 * effectively, this function is supposed to invert the actions of the {@link extractDeps} method.
 	*/
 	abstract insertDeps(dependencies: ContentDependencies<K>): Promise<string>
 
 	/** an overloadable method that should return a javascript-code string that exports the provided {@link content} parameter in the form of `export const content = ...`.
-	 * 
+	 *
 	 * by default, the baseclass {@link GenericLoader} escapes all characters of the `content` parameter,
 	 * so that the string is perfectly preserved after the virtual module's evaluation. <br>
 	 * this is achieved by using `String.raw` and escaping all dollarsigns ("$") and backticks ("\\`") with template expressions.
@@ -135,7 +135,7 @@ export abstract class GenericLoader<K = string> {
 	 * or you may wish to introduce additional functions to the script so that it evaluates the output content through a series of transformations. <br>
 	 * in such cases, you would want to overload this method to suit your transformations needs.
 	 * but make sure to always `export` variable named `content`.
-	 * 
+	 *
 	 * another very important escaping transformation that must take place is for the `"</script>"` closing tag.
 	 * this is because esbuild explicitly transforms all strings containing this literal into `"<\\/script>"`,
 	 * which is equivalent to the original string and a non-issue, unless `String.raw` is used, where the underlying string becomes deformed.
@@ -152,7 +152,7 @@ export abstract class GenericLoader<K = string> {
 	/** this method parses the provided {@link raw_content} parameter,
 	 * extracts its dependencies by calling the {@link extractDeps} method,
 	 * and then converts it to an equivalent javascript code that can be consumed and analyzed by `esbuild`.
-	 * 
+	 *
 	 * the generated javascript code looks like the following:
 	 * ```js
 	 * export const importKeys = []
