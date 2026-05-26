@@ -1,8 +1,8 @@
 /** this submodule contains utility functions for writing esbuild's virtual output to the filesystem.
- * 
+ *
  * this submodule is separated from the rest since it performs filesystem operations, which is runtime-dependant,
  * and we don't want to impact the portability of the main module.
- * 
+ *
  * @module
 */
 
@@ -47,13 +47,13 @@ export interface CreateFilesConfig {
 	 * - `false` or `"none"`: skip logging.
 	 * - `true` or `"basic"`: log what is being carried out at the top level.
 	 * - `"verbose"`: in addition to basic logging, it also logs which files/folders are being copied or generated.
-	 * 
+	 *
 	 * @defaultValue `"basic"`
 	*/
 	log?: boolean | "none" | "basic" | "verbose"
 
 	/** enable `dryrun` if you wish for nothing to be written onto the the filesystem.
-	 * 
+	 *
 	 * @defaultValue `false`
 	*/
 	dryrun?: boolean
