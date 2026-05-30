@@ -14,31 +14,74 @@ import type { ChangeReturnType, GenericOnLoadResult, OnTransformCallback, OnTran
 
 
 interface OnTransformHandler {
-	pluginName: string,
 	filter: RegExp
 	namespace?: string
 	loader?: string
 	callback: OnTransformCallback<OnLoadResult>
 }
 
+/* the reason why as shared context is necessary is because esbuild creates a new `EsbuildPluginBuild` object for each plugin setup, inididually.
+ * in addition to the fact that it clones the original array of plugins, so that mutations to it cannot occur after the process of initialization has begin.
+ * see this: "https://github.com/evanw/esbuild/blob/v0.28.0/lib/shared/common.ts#L1218".
+*/
+export class SPluginBuildContext {
+	/** this is for cleaning up purposes */
+	protected childSPluginBuilds: SPluginBuild[] = []
+
+	public onTransformHandlers: OnTransformHandler[] = []
+	public buildOptions: EsbuildBuildOptions
+
+	constructor(build_options: EsbuildBuildOptions) {
+		const ctx = this
+		const original_plugins = build_options.plugins
+		build_options.plugins = original_plugins?.map((plugin) => ctx.wrapPlugin(plugin))
+		this.buildOptions = build_options
+	}
+
+	protected wrapPlugin(plugin: SuperBuildPlugin<EsbuildPlugin>): EsbuildPlugin {
+		const ctx = this
+		return {
+			name: plugin.name,
+			setup(base_plugin_build) {
+				const super_plugin_build = new SPluginBuild(ctx, base_plugin_build)
+				ctx.childSPluginBuilds.push(super_plugin_build)
+				return plugin.setup(super_plugin_build)
+			}
+		}
+	}
+
+	public execute(esbuild_build_fn: EsbuildBuild): Promise<EsbuildBuildResult<EsbuildBuildOptions>> {
+		return esbuild_build_fn(this.buildOptions)
+	}
+
+	/** clean up the memory occupied by this object, as its children (the wrapped plugins) hold a reference to it.
+	 *
+	 * TODO: it seems that I should revise my javascript,
+	 * because I recall that most GC are able to clean up two objects referencing one another,
+	 * so long as both objects go out of scope. still this might be useful for simple ref-counted GCs (such as quickjs).
+	*/
+	public destroy() {
+		for (const super_plugin_build of this.childSPluginBuilds) {
+			// @ts-ignore: hey! that's not legal... IN AMERICA! - bandit kieth, the canadian.
+			delete super_plugin_build.ctx
+		}
+		this.childSPluginBuilds = []
+	}
+}
+
 export class SPluginBuild implements SuperBuildPluginBuild<EsbuildPluginBuild> {
+	protected ctx: SPluginBuildContext
 	protected basePluginBuild: EsbuildPluginBuild
-	protected onTransformHandlers: OnTransformHandler[] = []
-	protected currentPluginName?: string = undefined
 
 	public initialOptions: EsbuildBuildOptions
 	public readonly esbuild: EsbuildPluginBuild["esbuild"]
 
-	constructor(base_plugin_build: EsbuildPluginBuildCompatible) {
+	constructor(ctx: SPluginBuildContext, base_plugin_build: EsbuildPluginBuildCompatible) {
+		this.ctx = ctx
 		this.basePluginBuild = base_plugin_build
 		this.initialOptions = base_plugin_build.initialOptions
 		// TODO: `esbuild.build` and `esbuild.buildSync` should always initialize a new `sbuild`.
 		this.esbuild = base_plugin_build.esbuild
-	}
-
-	protected async initPlugin(plugin: SuperBuildPlugin<EsbuildPlugin>): Promise<void> {
-		this.currentPluginName = plugin.name
-		await plugin.setup(this)
 	}
 
 	public resolve(path: string, options?: EsbuildResolveOptions): Promise<EsbuildResolveResult> {
@@ -58,9 +101,7 @@ export class SPluginBuild implements SuperBuildPluginBuild<EsbuildPluginBuild> {
 	}
 
 	public onLoad(options: OnLoadOptions, callback: ChangeReturnType<OnLoadCallback, MaybePromise<GenericOnLoadResult | null | undefined>>): void {
-		const
-			onTransformHandlers = this.onTransformHandlers,
-			currentPluginName = this.currentPluginName
+		const onTransformHandlers = this.ctx.onTransformHandlers
 		const new_callback: OnLoadCallback = async (args) => {
 			const
 				{ namespace, path, suffix, with: withAttrs } = args,
@@ -88,7 +129,7 @@ export class SPluginBuild implements SuperBuildPluginBuild<EsbuildPluginBuild> {
 					// if the transformation did not generate any result (i.e. void) or generated no `content`, then we shall move to testing the next transformation handler.
 					if (!isString(transform_result?.contents) || !transform_result.loader) { continue }
 					transform_result.warnings = [...warnings, ...(transform_result.warnings ?? [])]
-					transform_result.pluginName = currentPluginName
+					// transform_result.pluginName = pluginName
 					transform_result.resolveDir = resolveDir
 					transform_result.watchDirs = watchDirs
 					transform_result.watchFiles = watchFiles
@@ -108,13 +149,14 @@ export class SPluginBuild implements SuperBuildPluginBuild<EsbuildPluginBuild> {
 	}
 
 	public onTransform(options: OnTransformOptions, callback: OnTransformCallback<OnLoadResult>): void {
-		const
-			{ filter, namespace, loader } = options,
-			pluginName = this.currentPluginName!
-		this.onTransformHandlers.push({ pluginName, filter, namespace, loader, callback })
+		const { filter, namespace, loader } = options
+		this.ctx.onTransformHandlers.push({ filter, namespace, loader, callback })
 	}
 }
 
 export const createSuperBuild = <Base_EsbuildBuild extends EsbuildBuild>(base_esbuild: Base_EsbuildBuild): SuperBuild<Base_EsbuildBuild> => {
-	return base_esbuild as any
+	return async (options) => {
+		const ctx = new SPluginBuildContext(options as EsbuildBuildOptions)
+		return ctx.execute(base_esbuild)
+	}
 }
