@@ -10,7 +10,7 @@
 import { array_isEmpty, isArray, isString, type MaybePromise } from "../deps.ts"
 import type { EsbuildBuild, EsbuildBuildOptions, EsbuildBuildResult, EsbuildOnEndResult, EsbuildOnStartResult, EsbuildPlugin, EsbuildPluginBuild, EsbuildResolveOptions, EsbuildResolveResult, OnLoadCallback, OnLoadOptions, OnLoadResult, OnResolveCallback, OnResolveOptions } from "../esbuild/strongtypes.ts"
 import type { EsbuildPluginBuildCompatible } from "../esbuild/weaktypes.ts"
-import type { ChangeReturnType, GenericOnLoadResult, OnTransformCallback, OnTransformOptions, SuperBuild, SuperBuildPlugin, SuperBuildPluginBuild } from "./typedefs.ts"
+import type { ChangeReturnType, GenericOnLoadResult, OnTransformCallback, OnTransformOptions, SuperBuildPlugin, SuperBuildPluginBuild } from "./typedefs.ts"
 
 
 interface OnTransformHandler {
@@ -154,9 +154,24 @@ export class SPluginBuild implements SuperBuildPluginBuild<EsbuildPluginBuild> {
 	}
 }
 
-export const createSuperBuild = <Base_EsbuildBuild extends EsbuildBuild>(base_esbuild: Base_EsbuildBuild): SuperBuild<Base_EsbuildBuild> => {
-	return async (options) => {
+export const createSuperBuild = <OPT, RET>(base_esbuild: (build_options: OPT) => Promise<RET>): typeof base_esbuild => {
+	return async (options: OPT): Promise<RET> => {
 		const ctx = new SPluginBuildContext(options as EsbuildBuildOptions)
-		return ctx.execute(base_esbuild)
+		return ctx.execute(base_esbuild as any) as any
 	}
 }
+
+// the following does not work (`esbuild.build`'s types get stripped away), even I feel like it should've worked.
+// the function right above preserves esbuild's build option types, but it does not integrate our `onTransform` method into the `PluginBuild` object.
+
+// type MutateFirstArg<FN extends (arg1: any) => any> =
+// 	FN extends (arg1: infer ARG_1 extends { plugins?: EsbuildPluginCompatible[] }) => infer RET
+// 	? (arg1: SuperBuildOptions<ARG_1>) => RET
+// 	: FN
+
+// export const createSuperBuild = <OPT, RET>(base_esbuild: (build_options: OPT) => Promise<RET>): MutateFirstArg<typeof base_esbuild> => {
+// 	return (async (options: OPT) => {
+// 		const ctx = new SPluginBuildContext(options as EsbuildBuildOptions)
+// 		return ctx.execute(base_esbuild as any)
+// 	}) as any
+// }
