@@ -1,13 +1,56 @@
-/** contains a circus of ill-defined types to make the {@link SuperBuild} type possible,
+/** contains a circus of brute-force types to make the {@link SuperBuildOf} type possible,
  * while maintaining compatibility with any version of esbuild.
  *
  * @module
 */
 
 import type { AutoSuggestOrString, MaybePromise } from "../deps.ts"
-import type { EsbuildBuildOptions, EsbuildLoaderType, OnLoadArgs, OnLoadCallback, OnLoadOptions, OnLoadResult } from "../esbuild/strongtypes.ts"
-import type { EsbuildPluginBuildCompatible, EsbuildPluginCompatible } from "../esbuild/weaktypes.ts"
+import type { EsbuildBuildOptions, EsbuildBuildResult, EsbuildLoaderType, EsbuildPluginBuild, OnLoadArgs, OnLoadOptions, OnLoadResult } from "../esbuild/strongtypes.ts"
 
+
+/** extracting the `esbuild.BuildOptions` of any `esbuild.build` function. */
+type BuildOptionsOf<Base_EsbuildBuild> = Base_EsbuildBuild extends (options: infer OPT, ...args: any[]) => any ? OPT : never
+
+/** extracting the esbuild-plugin type from any `esbuild.build` function. */
+type PluginOf<Base_EsbuildBuild> = BuildOptionsOf<Base_EsbuildBuild> extends {
+	plugins?: Array<infer Plugin> | undefined
+} ? NonNullable<Plugin> : never
+
+/** extracting the `PluginBuild` argument received by plugin's `setup` method, from any `esbuild.build` function. */
+type PluginBuildOf<Base_EsbuildBuild> = PluginOf<Base_EsbuildBuild> extends {
+	setup: (plugin_build: infer PluginBuild) => any
+} ? PluginBuild : never
+
+/** extracting the `PluginBuild["onLoad"]` function received by plugin's `setup` method, from any `esbuild.build` function. */
+type OnloadOf<Base_EsbuildBuild> = PluginBuildOf<Base_EsbuildBuild> extends {
+	onLoad: (options: infer OPT, callback: ((args: infer ARGS) => MaybePromise<infer RET>)) => void
+} ? ((options: OPT, callback: ((args: ARGS) => MaybePromise<RET>)) => void) : never
+
+/** extracting the return type of an `esbuild.build` function. */
+export type BuildReturnOf<Base_EsbuildBuild> = Base_EsbuildBuild extends (...args: any[]) => infer RET ? RET : never
+
+/** replacing the `setup` method of a plugin with our superbuild's version, while preserving everything else on the setup's argument's properties. */
+type SuperPluginSetupOf<Base_Plugin, Super_PluginBuild> = Base_Plugin extends { setup: (build: any) => infer RET }
+	? Omit<Base_Plugin, "setup"> & { setup: (build: Super_PluginBuild) => RET }
+	: Base_Plugin
+
+/** create a an overloaded `PluginBuild` version for the superbuild, given an input base `esbuild.build` function. */
+export type SuperPluginBuildOf<Base_EsbuildBuild> = PluginBuildOf<Base_EsbuildBuild> & SuperPluginBuildExtensionsOf<Base_EsbuildBuild>
+
+/** infer an `esbuild.build` function to create a plugin that use superbuild, instead of being just a plain `esbuild.Plugin`. */
+export type SuperPluginOf<Base_EsbuildBuild> = SuperPluginSetupOf<PluginOf<Base_EsbuildBuild>, SuperPluginBuildOf<Base_EsbuildBuild>>
+
+/** replace the `esbuild.BuildOptions`'s plugins with superbuild plugins. */
+export type SuperBuildOptionsOf<Base_EsbuildBuild> = Omit<BuildOptionsOf<Base_EsbuildBuild>, "plugins"> & {
+	plugins?: SuperPluginOf<Base_EsbuildBuild>[]
+}
+
+/** convert an `esbuild.build` function to become a superbuild function (that accepts superbuild-plugins). */
+export type SuperBuildOf<
+	Base_EsbuildBuild extends (...args: any[]) => any
+> = (options: SuperBuildOptionsOf<Base_EsbuildBuild>) => BuildReturnOf<Base_EsbuildBuild>
+
+//// superbuild extension definition ////
 
 export interface OnTransformOptions extends OnLoadOptions {
 	loader?: string
@@ -25,6 +68,9 @@ export type GenericOnLoadResult<AvailableLoaders extends string = EsbuildLoaderT
 
 // arbitrary loaders not permitted in the result type of the transform.
 export type OnTransformResult<Base_OnLoadResult extends OnLoadResult> = Base_OnLoadResult & {
+	// TODO: in the future, turn the import `string` value-counterpart not be just a plain string, but an object containing other metadata,
+	// such as any custom `with` argument that should be announced (so that it gets passed to the appropriate resolver),
+	// or a change in namespace (iff it is feasible, otherwise don't), or the import `kind` argument.
 	/** value = path of imported content. only include paths that are supposed to be bundled by esbuild. TODO: cleanup. */
 	imports?: { [unique_key: string]: string }
 }
@@ -34,11 +80,6 @@ export type OnTransformCallback<Base_OnLoadResult extends OnLoadResult> = (args:
 export type ChangeReturnType<FN extends (...args: any[]) => any, RET> =
 	FN extends (...args: infer ARGS) => any
 	? (...args: ARGS) => RET
-	: never
-
-type GetFirstArg<FN extends (...args: any[]) => any> =
-	FN extends (arg1: infer ARG_1, ...rest: any[]) => any
-	? ARG_1
 	: never
 
 type GetSecondArg<FN extends (...args: any[]) => any> =
@@ -53,40 +94,30 @@ type ChangeSecondArg<FN extends (...args: any[]) => any, NEW_ARG_2> =
 
 type AwaitedNonNullableReturnType<FN extends (...args: any) => any> = NonNullable<Awaited<ReturnType<FN>>>
 
-export type SuperBuildPluginBuild<Base_PluginBuild extends EsbuildPluginBuildCompatible> = Omit<Base_PluginBuild, "onLoad"> & {
+interface SuperPluginBuildExtensionsOf<Base_EsbuildBuild> {
 	onLoad: ChangeSecondArg<
-		Base_PluginBuild["onLoad"],
-		ChangeReturnType<OnLoadCallback, MaybePromise<GenericOnLoadResult | null | undefined>>
+		OnloadOf<Base_EsbuildBuild>,
+		ChangeReturnType<
+			GetSecondArg<OnloadOf<Base_EsbuildBuild>>,
+			MaybePromise<GenericOnLoadResult | null | undefined>
+		>
 	>
 
 	onTransform: (
 		options: OnTransformOptions,
 		callback: OnTransformCallback<
-			AwaitedNonNullableReturnType<GetSecondArg<Base_PluginBuild["onLoad"]>>
+			AwaitedNonNullableReturnType<GetSecondArg<OnloadOf<Base_EsbuildBuild>>>
 		>,
 	) => void
 }
 
-export type SuperBuildPlugin<Base_EsbuildPlugin extends EsbuildPluginCompatible> = Omit<Base_EsbuildPlugin, "setup"> & {
-	setup(build: SuperBuildPluginBuild<
-		GetFirstArg<Base_EsbuildPlugin["setup"]>
-	>): MaybePromise<void>
-}
+//// tight superbuild definitions for internal classes ////
 
-export type SuperBuildOptions<Base_EsbuildBuildOptions extends { plugins?: EsbuildPluginCompatible[] }> = Omit<Base_EsbuildBuildOptions, "plugins"> & {
-	plugins?: (SuperBuildPlugin<
-		NonNullable<Base_EsbuildBuildOptions["plugins"]>[number]
-	>)[]
-}
+type SuperPluginBuildExtensions = SuperPluginBuildExtensionsOf<(build_options: EsbuildBuildOptions) => EsbuildBuildResult>
 
-export type SuperBuild<
-	Base_EsbuildBuild extends (
-		<OPT extends {
-			plugins?: EsbuildPluginCompatible[]
-		}>(build_options: OPT) => Promise<any>
-	)
-> = <
-	Base_OPT extends GetFirstArg<Base_EsbuildBuild> = GetFirstArg<Base_EsbuildBuild>
->(options: SuperBuildOptions<Base_OPT> & {
-	entryPoints: EsbuildBuildOptions["entryPoints"]
-}) => ReturnType<Base_EsbuildBuild>
+export type SuperPluginBuild = EsbuildPluginBuild & SuperPluginBuildExtensions
+
+export interface SuperPlugin {
+	name: string
+	setup(build: SuperPluginBuild): MaybePromise<void>
+}
