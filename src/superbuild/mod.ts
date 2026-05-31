@@ -8,9 +8,9 @@
 */
 
 import { array_isEmpty, isArray, isString, type MaybePromise } from "../deps.ts"
-import type { EsbuildBuild, EsbuildBuildOptions, EsbuildBuildResult, EsbuildOnEndResult, EsbuildOnStartResult, EsbuildPlugin, EsbuildPluginBuild, EsbuildResolveOptions, EsbuildResolveResult, OnLoadCallback, OnLoadOptions, OnLoadResult, OnResolveCallback, OnResolveOptions } from "../esbuild/strongtypes.ts"
+import type { EsbuildBuildOptions, EsbuildBuildResult, EsbuildOnEndResult, EsbuildOnStartResult, EsbuildPlugin, EsbuildPluginBuild, EsbuildResolveOptions, EsbuildResolveResult, OnLoadCallback, OnLoadOptions, OnLoadResult, OnResolveCallback, OnResolveOptions } from "../esbuild/strongtypes.ts"
 import type { EsbuildPluginBuildCompatible } from "../esbuild/weaktypes.ts"
-import type { ChangeReturnType, GenericOnLoadResult, OnTransformCallback, OnTransformOptions, SuperBuildPlugin, SuperBuildPluginBuild } from "./typedefs.ts"
+import type { BuildReturnOf, ChangeReturnType, GenericOnLoadResult, OnTransformCallback, OnTransformOptions, SuperBuildOf, SuperBuildOptionsOf, SuperPlugin, SuperPluginBuild } from "./typedefs.ts"
 
 
 interface OnTransformHandler {
@@ -25,7 +25,7 @@ interface OnTransformHandler {
  * see this: "https://github.com/evanw/esbuild/blob/v0.28.0/lib/shared/common.ts#L1218".
 */
 export class SPluginBuildContext {
-	/** this is for cleaning up purposes */
+	/** this is for cleaning up purposes. */
 	protected childSPluginBuilds: SPluginBuild[] = []
 
 	public onTransformHandlers: OnTransformHandler[] = []
@@ -38,7 +38,7 @@ export class SPluginBuildContext {
 		this.buildOptions = build_options
 	}
 
-	protected wrapPlugin(plugin: SuperBuildPlugin<EsbuildPlugin>): EsbuildPlugin {
+	protected wrapPlugin(plugin: SuperPlugin): EsbuildPlugin {
 		const ctx = this
 		return {
 			name: plugin.name,
@@ -50,7 +50,7 @@ export class SPluginBuildContext {
 		}
 	}
 
-	public execute(esbuild_build_fn: EsbuildBuild): Promise<EsbuildBuildResult<EsbuildBuildOptions>> {
+	public execute<Base_EsbuildBuild extends Function>(esbuild_build_fn: Base_EsbuildBuild): BuildReturnOf<Base_EsbuildBuild> {
 		return esbuild_build_fn(this.buildOptions)
 	}
 
@@ -69,7 +69,7 @@ export class SPluginBuildContext {
 	}
 }
 
-export class SPluginBuild implements SuperBuildPluginBuild<EsbuildPluginBuild> {
+export class SPluginBuild implements SuperPluginBuild {
 	protected ctx: SPluginBuildContext
 	protected basePluginBuild: EsbuildPluginBuild
 
@@ -118,7 +118,7 @@ export class SPluginBuild implements SuperBuildPluginBuild<EsbuildPluginBuild> {
 				) {
 					const
 						{ contents, errors, pluginData, pluginName, resolveDir, warnings = [], watchDirs, watchFiles } = result,
-						transform_result = await handler.callback({ contents, loader, namespace, path, pluginData, suffix, with: withAttrs })
+						{ imports = {}, ...transform_result } = await handler.callback({ contents, loader, namespace, path, pluginData, suffix, with: withAttrs }) ?? {}
 					// TODO: `watchDirs` and `watchFiles` should not be a part of `transform_result`.
 					// we should ideally return only the `result`'s `watchDirs` and `watchFiles` to the true underlying `OnLoadResult`.
 					// as for `warnings`, we should merge the one from the `result` with the ones coming from `transform_result`, before handing them over to esbuild.
@@ -133,7 +133,7 @@ export class SPluginBuild implements SuperBuildPluginBuild<EsbuildPluginBuild> {
 					transform_result.resolveDir = resolveDir
 					transform_result.watchDirs = watchDirs
 					transform_result.watchFiles = watchFiles
-					return transform_result
+					return transform_result satisfies OnLoadResult
 				}
 			}
 
@@ -154,24 +154,11 @@ export class SPluginBuild implements SuperBuildPluginBuild<EsbuildPluginBuild> {
 	}
 }
 
-export const createSuperBuild = <OPT, RET>(base_esbuild: (build_options: OPT) => Promise<RET>): typeof base_esbuild => {
-	return async (options: OPT): Promise<RET> => {
+export const createSuperBuild = <
+	Base_EsbuildBuild extends (options: any) => Promise<any>
+>(base_esbuild: Base_EsbuildBuild): SuperBuildOf<Base_EsbuildBuild> => {
+	return (options: SuperBuildOptionsOf<Base_EsbuildBuild>): BuildReturnOf<Base_EsbuildBuild> => {
 		const ctx = new SPluginBuildContext(options as EsbuildBuildOptions)
-		return ctx.execute(base_esbuild as any) as any
+		return ctx.execute(base_esbuild)
 	}
 }
-
-// the following does not work (`esbuild.build`'s types get stripped away), even I feel like it should've worked.
-// the function right above preserves esbuild's build option types, but it does not integrate our `onTransform` method into the `PluginBuild` object.
-
-// type MutateFirstArg<FN extends (arg1: any) => any> =
-// 	FN extends (arg1: infer ARG_1 extends { plugins?: EsbuildPluginCompatible[] }) => infer RET
-// 	? (arg1: SuperBuildOptions<ARG_1>) => RET
-// 	: FN
-
-// export const createSuperBuild = <OPT, RET>(base_esbuild: (build_options: OPT) => Promise<RET>): MutateFirstArg<typeof base_esbuild> => {
-// 	return (async (options: OPT) => {
-// 		const ctx = new SPluginBuildContext(options as EsbuildBuildOptions)
-// 		return ctx.execute(base_esbuild as any)
-// 	}) as any
-// }
