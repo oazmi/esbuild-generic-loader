@@ -50,7 +50,7 @@ other_output_files.forEach((js_file, index) => {
 const abs_output_dir = ensureFileUrlIsLocalPath(resolveAsUrl("./output/dist/", this_dir_path))
 console.log(`clearing out the output directory: "${abs_output_dir}"`)
 if (!dryrun) {
-	await removeEntry(identifyCurrentRuntime(), abs_output_dir, { isDirectory: false, recursive: true })
+	await removeEntry(identifyCurrentRuntime(), abs_output_dir, { isDirectory: true, recursive: true })
 	await ensureDir(identifyCurrentRuntime(), abs_output_dir)
 }
 await writeOutputFiles([

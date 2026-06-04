@@ -100,6 +100,9 @@
 	},
 	"tasks": {
 		"example-1": "deno run -A \"./examples/1_html/build.ts\"",
+		"example-2": "deno run -A \"./examples/2_bundling/build.ts\"",
+		"example-3": "deno run -A \"./examples/3_import_analysis/build.ts\"",
+		"example-4": "deno run -A \"./examples/4_html/build.ts\"",
 		"build-dist": {
 			"command": "deno run -A \"jsr:@oazmi/build-tools@0.2.7/cli/dist\" --config=\"./deno.json\"",
 			"description": "transpiles the library to minified esm-distributable javascript multi-entry source code.\nuses the `buildDist` field in `deno.json` for configuration.\ndepends on `npm:esbuild` and `jsr:@oazmi/build-tools`."

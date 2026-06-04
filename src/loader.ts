@@ -42,7 +42,7 @@
  * 	outdir: "./out/", // required, for multiple output files
  * 	write: false,     // required, because the bundled content needs to exist in-memory for us to transform/unparse it back to its original form.
  * 	minify: true,     // optiotnal, useful for treeshaking.
- * 	chunkNames: "[ext]/[name]-[hash]", // optional, useful for specifying the structure of the output directory
+ * 	chunkNames: "[ext]/[name]-[hash]",  // optional, useful for specifying the structure of the output directory
  * 	assetNames: "assets/[name]-[hash]", // optional, useful for specifying the structure of the output directory
  * 	plugins: [...denoPlugins()], // optional, use the Deno esbuild plugin to resolve "http://", "file://", "jsr:", and "npm:" imports.
  * 	stdin: {
@@ -73,12 +73,13 @@
  * @module
 */
 
-import { DEBUG, escapeLiteralStringForRegex, json_stringify, zipArrays, zipIteratorsMapperFactory } from "./deps.ts"
-import type { ContentDependencies, GenericLoaderConfig, ImportMetadata, ImportMetadataEntry, ScriptWrappedContent } from "./typedefs.ts"
+import { DEBUG, escapeLiteralStringForRegex, json_stringify, rangeArray, zipArrays, zipIteratorsMapperFactory } from "./deps.ts"
+import type { ContentDependencies, GenericLoaderConfig, ImportMetadata, ImportMetadataEntry, Path, ScriptWrappedContent } from "./typedefs.ts"
 
 
 const
-	defaultGenericLoaderConfig: GenericLoaderConfig = { meta: true },
+	defaultRenamer: GenericLoaderConfig["rename"] = <K>(key: K, path: Path) => ([key, path]),
+	defaultGenericLoaderConfig: GenericLoaderConfig<any> = { meta: true, rename: defaultRenamer },
 	escape_regex_for_string_raw = /(\$)|(\`)|(\<\/script\>)/g,
 	imports_beginning_marker = "globalThis.start_of_imports()",
 	imports_ending_marker = "globalThis.end_of_imports()",
@@ -103,10 +104,10 @@ await import(${json_stringify(import_path)})`
  * - each loader _instance_ handles **one file**, and can be used only **once**, so that it does not hog onto resources.
 */
 export abstract class GenericLoader<K = string> {
-	public config: GenericLoaderConfig
+	public config: GenericLoaderConfig<K>
 	public meta: { imports: ImportMetadata<K> } = { imports: [] }
 
-	constructor(config?: Partial<GenericLoaderConfig>) {
+	constructor(config?: Partial<GenericLoaderConfig<K>>) {
 		this.config = { ...defaultGenericLoaderConfig, ...config }
 	}
 
@@ -224,6 +225,8 @@ ${content_export_js}`
 			*/
 			return ordered_import_key_statements
 		})
+			// .replaceAll(/import\s*\".*?\"/g, "")
+			// .replaceAll(/import\s*((\{\s*[0-9a-zA-Z_$]*\s*\})|([0-9a-zA-Z_$]*))\s*from\s*\".*?\"(\s*with\s*\{.*?\})?/g, "")
 
 		const
 			js_blob = new Blob([js_content_without_imports], { type: "text/javascript" }),
@@ -231,7 +234,7 @@ ${content_export_js}`
 			// now we dynamically load our bundled js script that contains the raw contents (`content`),
 			// and the ordered list of uniqie keys associated with each import path (`importKeys`)
 			{ content, importKeys } = await import(js_blob_url) as ScriptWrappedContent<K>,
-			{ meta: { imports: metaImports }, config: { meta: metaEnabled } } = this,
+			{ meta: { imports: metaImports }, config: { meta: metaEnabled, rename: renameFn } } = this,
 			number_of_imports = importKeys.length
 
 		if (DEBUG.ASSERT && (
@@ -250,9 +253,17 @@ ${content_export_js}`
 			}
 		}
 
+		const
+			range_number_of_imports = rangeArray(0, number_of_imports),
+			[renamedImportKeys, renamedImportPaths] = zipArrays(
+				...zipArrays<[K, string, number]>(
+					importKeys, importPaths, range_number_of_imports
+				).map(([key, path, index]) => renameFn(key, path, index))
+			) as [Array<K>, Array<string>]
+
 		return this.insertDeps({
-			importKeys,
-			importPaths,
+			importKeys: renamedImportKeys,
+			importPaths: renamedImportPaths,
 			content,
 		})
 	}
